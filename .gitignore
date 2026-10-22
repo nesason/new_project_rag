@@ -1,0 +1,23 @@
+# 
+.env
+*.env
+local.settings.json
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# IaC
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# מערכת
+.DS_Store
+.vscode/
