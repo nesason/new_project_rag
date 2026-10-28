@@ -71,15 +71,47 @@ def index_blob(blob_name, data):
     return f"indexed {len(docs)} chunks (replaced {deleted})"
 
 
+def indexed_doc_ids():
+    """All distinct doc_ids currently in the index."""
+    results = search.search(search_text="*", select=["doc_id"], top=1000)
+    return {r["doc_id"] for r in results}
+
+
+def reconcile(blob_names):
+    """Delete from the index every document whose blob no longer exists."""
+    live_ids = {sha(name)[:32] for name in blob_names}
+    removed = []
+    for doc_id in indexed_doc_ids() - live_ids:
+        count = delete_document(doc_id)
+        removed.append((doc_id, count))
+    return removed
+
+
 if __name__ == "__main__":
     service = BlobServiceClient.from_connection_string(
         os.environ["AZURE_STORAGE_CONNECTION_STRING"]
     )
     container = service.get_container_client(os.environ["BLOB_CONTAINER"])
+
+    summary = {"indexed": 0, "skipped": 0, "failed": 0, "deleted": 0}
+    names = []
     for blob in container.list_blobs():
+        names.append(blob.name)
         data = container.download_blob(blob.name).readall()
         try:
             status = index_blob(blob.name, data)
         except Exception as e:
             status = f"failed: {e}"
         print(f"{blob.name}: {status}")
+        if status.startswith("indexed"):
+            summary["indexed"] += 1
+        elif status == "skipped":
+            summary["skipped"] += 1
+        else:
+            summary["failed"] += 1
+
+    for doc_id, count in reconcile(names):
+        print(f"removed orphan {doc_id}: {count} chunks")
+        summary["deleted"] += 1
+
+    print(f"SUMMARY: {summary}")
