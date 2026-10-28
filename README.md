@@ -14,24 +14,30 @@ and lets users manage those files through a conversational agent.
 
 - The file source is Azure Blob Storage.
 - Azure AI Search runs on the Free tier (50 MB, 3 indexes, no SLA).
-- Embeddings use Azure OpenAI `text-embedding-3-small`.
 - PDF text extraction uses `pypdf`. It was evaluated against `pdfplumber` and
   `PyMuPDF` on a real Hebrew PDF: `pypdf` returned the cleanest logical text,
   `pdfplumber` returned reversed Hebrew, and `PyMuPDF` fragmented lines.
 - Scanned PDFs (OCR) are out of scope. Azure Document Intelligence is the
   planned upgrade path.
-- Local development reads the Blob Storage connection string from a
-  git-ignored `.env` file. In Azure, services will authenticate with Managed
-  Identity, so no secrets are stored in source control.
-  - Chunking: ~800 characters with 100 characters overlap, split preferably at
+- Local development reads secrets from a git-ignored `.env` file. In Azure,
+  services will authenticate with Managed Identity, so no secrets are stored
+  in source control.
+- Chunking: ~800 characters with 100 characters overlap, split preferably at
   paragraph or sentence boundaries. Each chunk keeps source file, page number
   and chunk index so answers can cite the exact file and page.
-  - Embeddings use Azure OpenAI `text-embedding-3-small` (1536 dimensions),
-  deployed under the deployment name `text-embedding-3-small`. The
-  deployment name is configured through the `AZURE_OPENAI_EMBEDDING_DEPLOYMENT`
-  environment variable.
-
-## Getting Started
+- Embeddings use Azure OpenAI `text-embedding-3-small` (1536 dimensions). The
+  deployment name is configured through the
+  `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` environment variable.
+- Index writes are idempotent. The document ID is a hash of the file name
+  (so Hebrew file names are safe as index keys), and each chunk ID is
+  `<doc_id>__<chunk_index>`. A content hash of the file makes re-processing
+  unchanged content a no-op; when content changes, all old chunks of that
+  document are deleted before the new ones are written, so only one version
+  ever exists in the index.
+- The index schema stores, per chunk: the original file name, page number,
+  chunk index, text (keyword search) and a 1536-dimension embedding (vector
+  search), which supports hybrid retrieval, filtering by source, and exact
+  citations.
 
 ## Getting Started
 
@@ -57,10 +63,15 @@ Create a `.env` file in the repository root (it is git-ignored):
     AZURE_OPENAI_ENDPOINT=<your Azure OpenAI endpoint>
     AZURE_OPENAI_KEY=<your Azure OpenAI key>
     AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-small
+    AZURE_SEARCH_ENDPOINT=<your Azure AI Search endpoint>
+    AZURE_SEARCH_KEY=<your Azure AI Search admin key>
+    AZURE_SEARCH_INDEX=documents-index
 
 ### Run
 
-    python indexer\embedder.py
+    python indexer\create_index.py     # once: creates the search index
+    python indexer\index_document.py   # indexes every PDF in the container
+
 ## Architecture
 
 (To be completed. See docs/ARCHITECTURE.md.)
