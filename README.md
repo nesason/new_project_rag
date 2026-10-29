@@ -38,6 +38,15 @@ and lets users manage those files through a conversational agent.
   chunk index, text (keyword search) and a 1536-dimension embedding (vector
   search), which supports hybrid retrieval, filtering by source, and exact
   citations.
+  - Indexing is event-driven: Blob Storage emits BlobCreated/BlobDeleted events
+  through Event Grid into a Storage Queue, and a queue-triggered Azure
+  Function applies them to the index. Observed freshness: roughly 30 seconds
+  for a ~3 MB, 26-chunk PDF (single measurement; scales with document size).
+- Handlers check the blob's current state rather than trusting the event, so
+  stale or out-of-order events cannot resurrect a deleted file or delete a
+  live one. Failures are retried up to 5 times, then moved to the poison queue.
+- `python indexer\index_document.py` doubles as the on-demand backfill and as
+  the reconciliation pass that removes index entries whose blob is gone.
 
 ## Getting Started
 
