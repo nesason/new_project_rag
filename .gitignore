@@ -4,6 +4,7 @@
 local.settings.json
 *.pem
 *.key
+.vscode/
 
 # Python
 .venv/
@@ -22,4 +23,3 @@ node_modules/
 
 # מערכת
 .DS_Store
-.vscode/
