@@ -11,6 +11,8 @@ from embedder import embed_texts
 
 search = get_search_client()
 
+BATCH = 500
+
 
 def sha(text_or_bytes):
     if isinstance(text_or_bytes, str):
@@ -20,27 +22,37 @@ def sha(text_or_bytes):
 
 def existing_ids(doc_id):
     results = search.search(
-        search_text="*", filter=f"doc_id eq '{doc_id}'", select=["id", "content_hash"], top=1000
+        search_text="*",
+        filter=f"doc_id eq '{doc_id}'",
+        select=["id", "content_hash"],
+        top=1000,
     )
     return [(r["id"], r["content_hash"]) for r in results]
 
 
-def delete_document(doc_id):
-    ids = [i for i, _ in existing_ids(doc_id)]
-    if ids:
-        search.delete_documents([{"id": i} for i in ids])
+def delete_ids(ids):
+    for i in range(0, len(ids), BATCH):
+        search.delete_documents([{"id": x} for x in ids[i : i + BATCH]])
     return len(ids)
 
 
-def index_blob(blob_name, data):
+def delete_document(doc_id):
+    return delete_ids([i for i, _ in existing_ids(doc_id)])
+
+
+def delete_other_versions(doc_id, keep_hash):
+    return delete_ids([i for i, h in existing_ids(doc_id) if h != keep_hash])
+
+
+def index_blob(blob_name, data, still_current=None):
+    """Index one PDF. still_current() must return True while `data` is still the
+    latest version of the blob; it is checked after writing."""
     doc_id = sha(blob_name)[:32]
     content_hash = sha(data)
 
     current = existing_ids(doc_id)
     if current and all(h == content_hash for _, h in current):
         return "skipped"
-
-    deleted = delete_document(doc_id)
 
     chunks = chunk_pdf(blob_name, data)
     if not chunks:
@@ -51,7 +63,7 @@ def index_blob(blob_name, data):
     for c, v in zip(chunks, vectors):
         docs.append(
             {
-                "id": f"{doc_id}__{c['chunk_index']:05d}",
+                "id": f"{doc_id}__{content_hash[:8]}__{c['chunk_index']:05d}",
                 "doc_id": doc_id,
                 "source": blob_name,
                 "page": c["page"],
@@ -61,8 +73,15 @@ def index_blob(blob_name, data):
                 "embedding": v,
             }
         )
-    search.upload_documents(docs)
-    return f"indexed {len(docs)} chunks (replaced {deleted})"
+    for i in range(0, len(docs), BATCH):
+        search.upload_documents(docs[i : i + BATCH])
+
+    if still_current is not None and not still_current():
+        delete_ids([d["id"] for d in docs])
+        return "stale: a newer version exists, my chunks were discarded"
+
+    removed = delete_other_versions(doc_id, content_hash)
+    return f"indexed {len(docs)} chunks (removed {removed} from other versions)"
 
 
 def indexed_doc_ids():
@@ -97,7 +116,7 @@ if __name__ == "__main__":
         print(f"{blob.name}: {status}")
         if status.startswith("indexed"):
             summary["indexed"] += 1
-        elif status == "skipped":
+        elif status == "skipped" or status.startswith("stale"):
             summary["skipped"] += 1
         else:
             summary["failed"] += 1

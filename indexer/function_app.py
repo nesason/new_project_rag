@@ -5,6 +5,7 @@ import os
 from urllib.parse import unquote
 
 import azure.functions as func
+from azure.core.exceptions import ResourceNotFoundError
 
 from clients import get_blob_service
 from index_document import delete_document, index_blob, sha
@@ -29,6 +30,13 @@ def _parse_body(raw: bytes):
         return json.loads(base64.b64decode(text).decode("utf-8-sig"))
 
 
+def _is_current(blob, etag):
+    try:
+        return blob.get_blob_properties().etag == etag
+    except ResourceNotFoundError:
+        return False
+
+
 def _handle_event(event):
     subject = event.get("subject", "")
     if not subject.startswith(PREFIX):
@@ -44,10 +52,14 @@ def _handle_event(event):
     blob = _container_client().get_blob_client(name)
 
     if event_type == "Microsoft.Storage.BlobCreated":
-        if not blob.exists():
+        try:
+            downloader = blob.download_blob()
+        except ResourceNotFoundError:
             logging.info("Blob already gone, skipping stale create: %s", name)
             return
-        status = index_blob(name, blob.download_blob().readall())
+        data = downloader.readall()
+        etag = downloader.properties.etag
+        status = index_blob(name, data, still_current=lambda: _is_current(blob, etag))
         logging.info("%s: %s", name, status)
         if status.startswith("failed"):
             raise RuntimeError(f"{name}: {status}")
