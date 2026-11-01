@@ -1,21 +1,15 @@
 import hashlib
 import os
 
-from azure.core.credentials import AzureKeyCredential
-from azure.search.documents import SearchClient
-from azure.storage.blob import BlobServiceClient
 from dotenv import load_dotenv
-
-from chunker import chunk_pdf
-from embedder import embed_texts
 
 load_dotenv()
 
-search = SearchClient(
-    endpoint=os.environ["AZURE_SEARCH_ENDPOINT"],
-    index_name=os.environ["AZURE_SEARCH_INDEX"],
-    credential=AzureKeyCredential(os.environ["AZURE_SEARCH_KEY"]),
-)
+from chunker import chunk_pdf
+from clients import get_blob_service, get_search_client
+from embedder import embed_texts
+
+search = get_search_client()
 
 
 def sha(text_or_bytes):
@@ -88,9 +82,7 @@ def reconcile(blob_names):
 
 
 if __name__ == "__main__":
-    service = BlobServiceClient.from_connection_string(
-        os.environ["AZURE_STORAGE_CONNECTION_STRING"]
-    )
+    service = get_blob_service()
     container = service.get_container_client(os.environ["BLOB_CONTAINER"])
 
     summary = {"indexed": 0, "skipped": 0, "failed": 0, "deleted": 0}

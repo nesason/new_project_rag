@@ -1,15 +1,12 @@
 import os
 
 from dotenv import load_dotenv
-from openai import AzureOpenAI
 
 load_dotenv()
 
-client = AzureOpenAI(
-    azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
-    api_key=os.environ["AZURE_OPENAI_KEY"],
-    api_version="2024-06-01",
-)
+from clients import get_blob_service, get_openai_client
+
+client = get_openai_client()
 DEPLOYMENT = os.environ["AZURE_OPENAI_EMBEDDING_DEPLOYMENT"]
 
 
@@ -25,11 +22,8 @@ def embed_texts(texts, batch_size=16):
 
 if __name__ == "__main__":
     from chunker import chunk_pdf
-    from azure.storage.blob import BlobServiceClient
 
-    service = BlobServiceClient.from_connection_string(
-        os.environ["AZURE_STORAGE_CONNECTION_STRING"]
-    )
+    service = get_blob_service()
     container = service.get_container_client(os.environ["BLOB_CONTAINER"])
 
     for blob in container.list_blobs():

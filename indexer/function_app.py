@@ -5,8 +5,8 @@ import os
 from urllib.parse import unquote
 
 import azure.functions as func
-from azure.storage.blob import BlobServiceClient
 
+from clients import get_blob_service
 from index_document import delete_document, index_blob, sha
 
 app = func.FunctionApp()
@@ -16,10 +16,7 @@ PREFIX = f"/blobServices/default/containers/{CONTAINER}/blobs/"
 
 
 def _container_client():
-    service = BlobServiceClient.from_connection_string(
-        os.environ["AZURE_STORAGE_CONNECTION_STRING"]
-    )
-    return service.get_container_client(CONTAINER)
+    return get_blob_service().get_container_client(CONTAINER)
 
 
 def _parse_body(raw: bytes):
