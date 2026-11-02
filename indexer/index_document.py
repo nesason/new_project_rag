@@ -1,5 +1,6 @@
 import hashlib
 import os
+import time
 
 from dotenv import load_dotenv
 
@@ -12,6 +13,8 @@ from embedder import embed_texts
 search = get_search_client()
 
 BATCH = 500
+PAGE = 1000
+MAX_DELETE_ROUNDS = 50
 
 
 def sha(text_or_bytes):
@@ -20,14 +23,24 @@ def sha(text_or_bytes):
     return hashlib.sha256(text_or_bytes).hexdigest()
 
 
+def _scan(select, flt=None):
+    """Yield every matching row, one page of PAGE rows at a time."""
+    skip = 0
+    while True:
+        page = list(
+            search.search(
+                search_text="*", filter=flt, select=select, top=PAGE, skip=skip
+            )
+        )
+        yield from page
+        if len(page) < PAGE:
+            break
+        skip += PAGE
+
+
 def existing_ids(doc_id):
-    results = search.search(
-        search_text="*",
-        filter=f"doc_id eq '{doc_id}'",
-        select=["id", "content_hash"],
-        top=1000,
-    )
-    return [(r["id"], r["content_hash"]) for r in results]
+    rows = _scan(["id", "content_hash"], f"doc_id eq '{doc_id}'")
+    return [(r["id"], r["content_hash"]) for r in rows]
 
 
 def delete_ids(ids):
@@ -36,12 +49,34 @@ def delete_ids(ids):
     return len(ids)
 
 
+def _delete_where(flt):
+    """Delete everything matching the filter, looping until none is left.
+    Raises if rows are still visible after MAX_DELETE_ROUNDS rounds."""
+    removed = set()
+    previous = None
+    for _ in range(MAX_DELETE_ROUNDS):
+        ids = [
+            r["id"]
+            for r in search.search(
+                search_text="*", filter=flt, select=["id"], top=PAGE
+            )
+        ]
+        if not ids:
+            return len(removed)
+        if set(ids) == previous:
+            time.sleep(1)  # search results lag behind deletes
+        previous = set(ids)
+        delete_ids(ids)
+        removed.update(ids)
+    raise RuntimeError(f"delete incomplete after {MAX_DELETE_ROUNDS} rounds: {flt}")
+
+
 def delete_document(doc_id):
-    return delete_ids([i for i, _ in existing_ids(doc_id)])
+    return _delete_where(f"doc_id eq '{doc_id}'")
 
 
 def delete_other_versions(doc_id, keep_hash):
-    return delete_ids([i for i, h in existing_ids(doc_id) if h != keep_hash])
+    return _delete_where(f"doc_id eq '{doc_id}' and content_hash ne '{keep_hash}'")
 
 
 def index_blob(blob_name, data, still_current=None):
@@ -86,8 +121,7 @@ def index_blob(blob_name, data, still_current=None):
 
 def indexed_doc_ids():
     """All distinct doc_ids currently in the index."""
-    results = search.search(search_text="*", select=["doc_id"], top=1000)
-    return {r["doc_id"] for r in results}
+    return {r["doc_id"] for r in _scan(["doc_id"])}
 
 
 def reconcile(blob_names):
