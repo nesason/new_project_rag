@@ -4,7 +4,8 @@
     "queues": {
       "messageEncoding": "none",
       "maxDequeueCount": 5,
-      "batchSize": 4
+      "batchSize": 4,
+      "maxPollingInterval": "00:00:05"
     }
   },
   "extensionBundle": {
