@@ -4,17 +4,19 @@ from azure.core.credentials import AzureKeyCredential
 from azure.search.documents.indexes import SearchIndexClient
 from azure.search.documents.indexes.models import (
     HnswAlgorithmConfiguration,
+    SearchableField,
     SearchField,
     SearchFieldDataType,
     SearchIndex,
     SimpleField,
-    SearchableField,
     VectorSearch,
     VectorSearchProfile,
 )
 from dotenv import load_dotenv
 
 load_dotenv()
+
+DIMENSIONS = int(os.environ.get("EMBEDDING_DIMENSIONS") or 1536)
 
 client = SearchIndexClient(
     endpoint=os.environ["AZURE_SEARCH_ENDPOINT"],
@@ -33,7 +35,7 @@ fields = [
         name="embedding",
         type=SearchFieldDataType.Collection(SearchFieldDataType.Single),
         searchable=True,
-        vector_search_dimensions=1536,
+        vector_search_dimensions=DIMENSIONS,
         vector_search_profile_name="vec-profile",
     ),
 ]
@@ -50,4 +52,4 @@ index = SearchIndex(
 )
 
 client.create_or_update_index(index)
-print("index created:", index.name)
+print(f"index ready: {index.name} ({DIMENSIONS} dimensions)")

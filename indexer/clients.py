@@ -16,11 +16,11 @@ def _cred():
     return _credential
 
 
-def get_search_client():
+def get_search_client(index_name=None):
     key = os.environ.get("AZURE_SEARCH_KEY")
     return SearchClient(
         endpoint=os.environ["AZURE_SEARCH_ENDPOINT"],
-        index_name=os.environ["AZURE_SEARCH_INDEX"],
+        index_name=index_name or os.environ["AZURE_SEARCH_INDEX"],
         credential=AzureKeyCredential(key) if key else _cred(),
     )
 
