@@ -58,7 +58,47 @@ and (planned) lets users manage those files through a conversational agent.
   queue trigger and its internal state.
 - Local development reads secrets from a git-ignored `.env` file and
   `indexer/local.settings.json`. Nothing sensitive is committed.
+## Embedding model migration
 
+The vector field depends on the embedding model and its dimensions, so changing
+either one needs a new index. The procedure that was built and exercised:
+
+1. Create a second index next to the live one (`documents-index-v2`, 768
+   dimensions) with `create_index.py`. The dimensions come from
+   `EMBEDDING_DIMENSIONS`, and `embedder.py` passes the same value to the
+   embedding call (`text-embedding-3` models accept a `dimensions` parameter).
+2. Fill it with the backfill (`index_document.py`), pointed at the new index
+   with environment variables in the terminal only. The live system is not
+   touched.
+3. Compare retrieval on both indexes (`compare_indexes.py` hybrid,
+   `compare_vector.py` vector only) and calibrate a similarity threshold
+   (`calibrate_threshold.py`).
+4. Switch the container app by changing **both** `AZURE_SEARCH_INDEX` and
+   `EMBEDDING_DIMENSIONS` in one revision. Changing only one of them makes
+   writes fail on a vector-size mismatch. Run the backfill again right after the
+   switch to catch files uploaded in between (it is idempotent).
+5. Roll back by restoring both variables; the old index stays untouched until
+   it is deleted.
+
+What was tested: the container app was switched to the 768-dimension index, and
+a file uploaded afterwards appeared in the new index and not in the old one.
+It was then switched back, and a file uploaded afterwards appeared in the old
+index. The new index was filled by the backfill before the switch.
+
+**Decision: stay on the 1536-dimension index.** On 12 queries over a small
+corpus (4 documents, mostly English technical terms plus one Hebrew letter),
+the ranking was almost identical on both indexes, so no quality difference
+could be measured. Shorter vectors would save about half of the vector storage,
+but the index uses about 1 MB of the 50 MB Free tier, so the saving does not
+matter at this size. `documents-index-v2` was left as a documented fallback and
+is not kept in sync with new uploads.
+
+Similarity thresholds depend on the model and the dimensions, so a model change
+requires recalibrating them. A first calibration on vector-only search
+separated queries that have an answer from unrelated ones (lowest relevant
+score 0.649, highest unrelated 0.603, on the 1536-dimension index). It is
+optimistic: several of the relevant queries were close paraphrases of the
+document text, and it is not wired into any code yet.
 ## Assumptions
 
 - The file source is Azure Blob Storage.
