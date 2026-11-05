@@ -75,23 +75,47 @@ def delete_document(doc_id):
     return _delete_where(f"doc_id eq '{doc_id}'")
 
 
-def delete_other_versions(doc_id, keep_hash):
-    return _delete_where(f"doc_id eq '{doc_id}' and content_hash ne '{keep_hash}'")
+def delete_unexpected(doc_id, expected_ids):
+    """Delete every chunk of the document whose id is not in expected_ids
+    (older versions, chunks written by an older id format, leftovers)."""
+    removed = set()
+    for _ in range(MAX_DELETE_ROUNDS):
+        extras = [i for i, _ in existing_ids(doc_id) if i not in expected_ids]
+        extras = [i for i in extras if i not in removed]
+        if not extras:
+            return len(removed)
+        delete_ids(extras)
+        removed.update(extras)
+        time.sleep(1)
+    raise RuntimeError(f"cleanup incomplete after {MAX_DELETE_ROUNDS} rounds: {doc_id}")
 
 
 def index_blob(blob_name, data, still_current=None):
     """Index one PDF. still_current() must return True while `data` is still the
-    latest version of the blob; it is checked after writing."""
+    latest version of the blob; it is checked before cleaning up and after writing."""
     doc_id = sha(blob_name)[:32]
     content_hash = sha(data)
 
-    current = existing_ids(doc_id)
-    if current and all(h == content_hash for _, h in current):
-        return "skipped"
-
+    # Chunking is deterministic and cheap (no embedding calls), so do it first:
+    # the exact set of chunk ids that a complete document must have is known.
     chunks = chunk_pdf(blob_name, data)
     if not chunks:
         return "failed: no text extracted"
+    expected_ids = {
+        f"{doc_id}__{content_hash[:8]}__{c['chunk_index']:05d}" for c in chunks
+    }
+
+    current_ids = {i for i, _ in existing_ids(doc_id)}
+    if expected_ids <= current_ids:
+        # The current version is complete. Only strays (if any) need removing.
+        extras = current_ids - expected_ids
+        if not extras:
+            return "skipped"
+        if still_current is not None and not still_current():
+            return "stale: a newer version exists, nothing changed"
+        removed = delete_unexpected(doc_id, expected_ids)
+        return f"skipped (removed {removed} stray chunks)"
+
     vectors = embed_texts([c["text"] for c in chunks])
 
     docs = []
@@ -115,7 +139,7 @@ def index_blob(blob_name, data, still_current=None):
         delete_ids([d["id"] for d in docs])
         return "stale: a newer version exists, my chunks were discarded"
 
-    removed = delete_other_versions(doc_id, content_hash)
+    removed = delete_unexpected(doc_id, expected_ids)
     return f"indexed {len(docs)} chunks (removed {removed} from other versions)"
 
 
@@ -150,7 +174,7 @@ if __name__ == "__main__":
         print(f"{blob.name}: {status}")
         if status.startswith("indexed"):
             summary["indexed"] += 1
-        elif status == "skipped" or status.startswith("stale"):
+        elif status.startswith("skipped") or status.startswith("stale"):
             summary["skipped"] += 1
         else:
             summary["failed"] += 1
