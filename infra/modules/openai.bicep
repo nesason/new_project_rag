@@ -6,12 +6,12 @@ param accountName string
 param chatDeploymentName string = 'chat'
 param chatModelName string = 'gpt-5.4-mini'
 param chatModelVersion string = '2026-03-17'
-param chatCapacityK int = 50
+param chatCapacityK int = 10
 
 param embeddingDeploymentName string = 'text-embedding-3-small'
 param embeddingModelName string = 'text-embedding-3-small'
 param embeddingModelVersion string = '1'
-param embeddingCapacityK int = 50
+param embeddingCapacityK int = 10
 
 resource account 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
   name: accountName

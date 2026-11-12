@@ -36,7 +36,16 @@ param authClientSecret string = ''
 param existingEnvironmentName string = ''
 param existingEnvironmentResourceGroup string = resourceGroup().name
 
+// Same idea for Azure OpenAI: a free-trial subscription could not create a second
+// account (InsufficientQuota). Empty = create a new account with both deployments;
+// set = reuse an existing account and its deployments.
+param existingOpenAiName string = ''
+param existingOpenAiResourceGroup string = resourceGroup().name
+param existingChatDeployment string = 'chat'
+param existingEmbeddingDeployment string = 'text-embedding-3-small'
+
 var useExistingEnvironment = !empty(existingEnvironmentName)
+var useExistingOpenAi = !empty(existingOpenAiName)
 var suffix = uniqueString(resourceGroup().id)
 var storageName = take(toLower('st${namePrefix}${suffix}'), 24)
 var searchName = toLower('srch-${namePrefix}-${take(suffix, 6)}')
@@ -70,8 +79,8 @@ resource existingEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' exis
   scope: resourceGroup(existingEnvironmentResourceGroup)
 }
 
-var environmentId = useExistingEnvironment ? existingEnvironment.id : environment.outputs.environmentId
-var environmentDomain = useExistingEnvironment ? existingEnvironment.properties.defaultDomain : environment.outputs.defaultDomain
+var environmentId = useExistingEnvironment ? existingEnvironment!.id : environment!.outputs.environmentId
+var environmentDomain = useExistingEnvironment ? existingEnvironment!.properties.defaultDomain : environment!.outputs.defaultDomain
 
 module storage 'modules/storage.bicep' = {
   name: 'storage'
@@ -105,13 +114,24 @@ module search 'modules/search.bicep' = {
   }
 }
 
-module openai 'modules/openai.bicep' = {
+module openai 'modules/openai.bicep' = if (!useExistingOpenAi) {
   name: 'openai'
   params: {
     location: location
     accountName: openAiName
   }
 }
+
+resource existingOpenAi 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = if (useExistingOpenAi) {
+  name: existingOpenAiName
+  scope: resourceGroup(existingOpenAiResourceGroup)
+}
+
+var openAiAccountName = useExistingOpenAi ? existingOpenAiName : openAiName
+var openAiResourceGroupName = useExistingOpenAi ? existingOpenAiResourceGroup : resourceGroup().name
+var openAiEndpoint = useExistingOpenAi ? existingOpenAi!.properties.endpoint : openai!.outputs.endpoint
+var chatDeployment = useExistingOpenAi ? existingChatDeployment : openai!.outputs.chatDeploymentName
+var embeddingDeployment = useExistingOpenAi ? existingEmbeddingDeployment : openai!.outputs.embeddingDeploymentName
 
 module apps 'modules/containerapps.bicep' = {
   name: 'apps'
@@ -124,9 +144,9 @@ module apps 'modules/containerapps.bicep' = {
     agentImage: '${agentImageRepo}:${agentImageTag}'
     indexerImage: indexerImage
     storageAccountName: storage.outputs.accountName
-    openAiEndpoint: openai.outputs.endpoint
-    chatDeployment: openai.outputs.chatDeploymentName
-    embeddingDeployment: openai.outputs.embeddingDeploymentName
+    openAiEndpoint: openAiEndpoint
+    chatDeployment: chatDeployment
+    embeddingDeployment: embeddingDeployment
     embeddingDimensions: embeddingDimensions
     searchEndpoint: search.outputs.endpoint
     searchIndexName: searchIndexName
@@ -142,7 +162,6 @@ module rbac 'modules/rbac.bicep' = {
   params: {
     storageAccountName: storage.outputs.accountName
     searchServiceName: search.outputs.serviceName
-    openAiAccountName: openai.outputs.accountName
     appInsightsName: monitoring.outputs.appInsightsName
     apiPrincipalId: apps.outputs.apiPrincipalId
     workerPrincipalId: apps.outputs.workerPrincipalId
@@ -150,7 +169,18 @@ module rbac 'modules/rbac.bicep' = {
   }
 }
 
+// Deployed into the OpenAI account's resource group (may differ from this one).
+module rbacOpenAi 'modules/rbac-openai.bicep' = {
+  name: 'rbac-openai'
+  scope: resourceGroup(openAiResourceGroupName)
+  params: {
+    openAiAccountName: openAiAccountName
+    apiPrincipalId: apps.outputs.apiPrincipalId
+    indexerPrincipalId: apps.outputs.indexerPrincipalId
+  }
+}
+
 output apiUrl string = 'https://${apps.outputs.apiFqdn}'
 output searchEndpoint string = search.outputs.endpoint
 output storageAccountName string = storage.outputs.accountName
-output openAiEndpoint string = openai.outputs.endpoint
+output openAiEndpoint string = openAiEndpoint
