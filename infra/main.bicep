@@ -1,0 +1,141 @@
+targetScope = 'resourceGroup'
+
+param location string = resourceGroup().location
+
+@minLength(3)
+@maxLength(8)
+param namePrefix string = 'ragiac'
+
+@allowed([
+  'free'
+  'basic'
+  'standard'
+])
+param searchSku string = 'free'
+
+// Must match what the indexer image supports; the index is created by
+// indexer/create_index.py with the same two values.
+param searchIndexName string = 'documents-index-v2'
+param embeddingDimensions string = '768'
+
+param agentImageRepo string = 'ghcr.io/nesason/rag-agent'
+param agentImageTag string = 'latest'
+param indexerImage string = 'ghcr.io/nesason/rag-indexer:latest'
+
+// Entra object IDs of admins (comma separated). Known only after first sign-in.
+param adminUserIds string = ''
+
+// Easy Auth: leave empty on the first deployment, fill after creating the app registration.
+param authClientId string = ''
+@secure()
+param authClientSecret string = ''
+
+var suffix = uniqueString(resourceGroup().id)
+var storageName = take(toLower('st${namePrefix}${suffix}'), 24)
+var searchName = toLower('srch-${namePrefix}-${take(suffix, 6)}')
+var openAiName = toLower('oai-${namePrefix}-${take(suffix, 6)}')
+var apiAppName = 'ca-${namePrefix}-api'
+var workerAppName = 'ca-${namePrefix}-worker'
+var indexerAppName = 'ca-${namePrefix}-indexer'
+
+// Hardcoded in indexer/function_app.py (queue_name="blob-event-netanel"). Do not change.
+var eventQueueName = 'blob-event-netanel'
+
+module monitoring 'modules/monitoring.bicep' = {
+  name: 'monitoring'
+  params: {
+    location: location
+    namePrefix: namePrefix
+  }
+}
+
+module environment 'modules/environment.bicep' = {
+  name: 'environment'
+  params: {
+    location: location
+    environmentName: 'cae-${namePrefix}'
+    workspaceName: monitoring.outputs.workspaceName
+  }
+}
+
+module storage 'modules/storage.bicep' = {
+  name: 'storage'
+  params: {
+    location: location
+    accountName: storageName
+    eventQueueName: eventQueueName
+    // The API FQDN is <app>.<environment default domain>, known before the app exists.
+    corsOrigins: [
+      'https://${apiAppName}.${environment.outputs.defaultDomain}'
+    ]
+  }
+}
+
+module eventgrid 'modules/eventgrid.bicep' = {
+  name: 'eventgrid'
+  params: {
+    location: location
+    storageAccountId: storage.outputs.accountId
+    storageAccountName: storage.outputs.accountName
+    eventQueueName: eventQueueName
+  }
+}
+
+module search 'modules/search.bicep' = {
+  name: 'search'
+  params: {
+    location: location
+    serviceName: searchName
+    sku: searchSku
+  }
+}
+
+module openai 'modules/openai.bicep' = {
+  name: 'openai'
+  params: {
+    location: location
+    accountName: openAiName
+  }
+}
+
+module apps 'modules/containerapps.bicep' = {
+  name: 'apps'
+  params: {
+    location: location
+    environmentId: environment.outputs.environmentId
+    apiAppName: apiAppName
+    workerAppName: workerAppName
+    indexerAppName: indexerAppName
+    agentImage: '${agentImageRepo}:${agentImageTag}'
+    indexerImage: indexerImage
+    storageAccountName: storage.outputs.accountName
+    openAiEndpoint: openai.outputs.endpoint
+    chatDeployment: openai.outputs.chatDeploymentName
+    embeddingDeployment: openai.outputs.embeddingDeploymentName
+    embeddingDimensions: embeddingDimensions
+    searchEndpoint: search.outputs.endpoint
+    searchIndexName: searchIndexName
+    appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    adminUserIds: adminUserIds
+    authClientId: authClientId
+    authClientSecret: authClientSecret
+  }
+}
+
+module rbac 'modules/rbac.bicep' = {
+  name: 'rbac'
+  params: {
+    storageAccountName: storage.outputs.accountName
+    searchServiceName: search.outputs.serviceName
+    openAiAccountName: openai.outputs.accountName
+    appInsightsName: monitoring.outputs.appInsightsName
+    apiPrincipalId: apps.outputs.apiPrincipalId
+    workerPrincipalId: apps.outputs.workerPrincipalId
+    indexerPrincipalId: apps.outputs.indexerPrincipalId
+  }
+}
+
+output apiUrl string = 'https://${apps.outputs.apiFqdn}'
+output searchEndpoint string = search.outputs.endpoint
+output storageAccountName string = storage.outputs.accountName
+output openAiEndpoint string = openai.outputs.endpoint
