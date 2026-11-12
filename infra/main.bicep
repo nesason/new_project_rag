@@ -30,6 +30,13 @@ param authClientId string = ''
 @secure()
 param authClientSecret string = ''
 
+// Free-trial subscriptions allow ONE Container Apps environment in total.
+// Leave empty to create a new environment (normal case, empty subscription);
+// set to reuse an existing one (it must be in the same region as `location`).
+param existingEnvironmentName string = ''
+param existingEnvironmentResourceGroup string = resourceGroup().name
+
+var useExistingEnvironment = !empty(existingEnvironmentName)
 var suffix = uniqueString(resourceGroup().id)
 var storageName = take(toLower('st${namePrefix}${suffix}'), 24)
 var searchName = toLower('srch-${namePrefix}-${take(suffix, 6)}')
@@ -49,7 +56,7 @@ module monitoring 'modules/monitoring.bicep' = {
   }
 }
 
-module environment 'modules/environment.bicep' = {
+module environment 'modules/environment.bicep' = if (!useExistingEnvironment) {
   name: 'environment'
   params: {
     location: location
@@ -57,6 +64,14 @@ module environment 'modules/environment.bicep' = {
     workspaceName: monitoring.outputs.workspaceName
   }
 }
+
+resource existingEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = if (useExistingEnvironment) {
+  name: existingEnvironmentName
+  scope: resourceGroup(existingEnvironmentResourceGroup)
+}
+
+var environmentId = useExistingEnvironment ? existingEnvironment.id : environment.outputs.environmentId
+var environmentDomain = useExistingEnvironment ? existingEnvironment.properties.defaultDomain : environment.outputs.defaultDomain
 
 module storage 'modules/storage.bicep' = {
   name: 'storage'
@@ -66,7 +81,7 @@ module storage 'modules/storage.bicep' = {
     eventQueueName: eventQueueName
     // The API FQDN is <app>.<environment default domain>, known before the app exists.
     corsOrigins: [
-      'https://${apiAppName}.${environment.outputs.defaultDomain}'
+      'https://${apiAppName}.${environmentDomain}'
     ]
   }
 }
@@ -102,7 +117,7 @@ module apps 'modules/containerapps.bicep' = {
   name: 'apps'
   params: {
     location: location
-    environmentId: environment.outputs.environmentId
+    environmentId: environmentId
     apiAppName: apiAppName
     workerAppName: workerAppName
     indexerAppName: indexerAppName
