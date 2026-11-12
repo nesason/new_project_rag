@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>עוזר AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Assistant:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0e1017; --bg-deep:#090a10;
+    --panel:#171a24; --panel-2:#1f2330; --panel-3:#262b3a;
+    --stroke:#2c3140;
+    --text:#edeef3; --text-muted:#8b90a3; --text-faint:#565c70;
+    --yellow:#f2c94c; --blue:#4fade0; --green:#4caf7d; --pink:#e85d75; --orange:#f59e0b;
+    --ring-gradient:conic-gradient(from 0deg, var(--yellow), var(--green), var(--blue), var(--pink), var(--yellow));
+    --radius-lg:22px; --radius-md:14px; --radius-sm:9px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    font-family:'Assistant', system-ui, sans-serif;
+    background:
+      radial-gradient(600px 400px at 12% -8%, rgba(242,201,76,.10), transparent 60%),
+      radial-gradient(650px 480px at 108% 15%, rgba(79,173,224,.14), transparent 60%),
+      radial-gradient(700px 520px at 50% 118%, rgba(232,93,117,.10), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    height:100dvh;
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+  }
+
+  /* ---------- Header ---------- */
+  .topbar{
+    flex:none;
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:14px 22px;
+    border-bottom:1px solid var(--stroke);
+    background:rgba(9,10,16,.6);
+    backdrop-filter:blur(10px);
+  }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand-mark{
+    width:40px; height:40px; border-radius:12px;
+    background:var(--bg-deep);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 0 0 1px var(--stroke), 0 6px 18px rgba(0,0,0,.35);
+  }
+  .brand-mark i{
+    width:22px; height:22px; border-radius:50%;
+    background:var(--ring-gradient);
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
+            mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
+  }
+  .brand-text{ line-height:1.15; }
+  .brand-text .name{ font-family:'Rubik',sans-serif; font-weight:800; font-size:18px; }
+  .brand-text .tag{ font-size:12px; color:var(--text-muted); font-weight:500; }
+  .top-actions{ display:flex; align-items:center; gap:10px; }
+  .status{
+    display:flex; align-items:center; gap:8px;
+    font-size:12.5px; color:var(--text-muted);
+    padding:6px 12px; border:1px solid var(--stroke); border-radius:999px; background:var(--panel);
+  }
+  .status .dot{ width:7px; height:7px; border-radius:50%; background:var(--green); box-shadow:0 0 0 3px rgba(76,175,125,.18); }
+  #new{
+    font:inherit; font-size:13.5px; font-weight:600;
+    color:var(--text); background:var(--panel);
+    border:1px solid var(--stroke); border-radius:999px;
+    padding:7px 16px; cursor:pointer;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  #new:hover{ border-color:var(--blue); box-shadow:0 0 0 3px rgba(79,173,224,.15); }
+
+  /* ---------- Layout: side (jobs) + chat ---------- */
+  .layout{
+    flex:1; min-height:0;
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,760px) minmax(0,1fr);
+    gap:20px;
+    padding:0 20px;
+  }
+  .side{
+    grid-column:1;
+    justify-self:end;
+    width:100%; max-width:330px;
+    min-height:0;
+    display:flex; flex-direction:column; gap:14px;
+    padding:22px 0 20px;
+  }
+  .side-card{
+    flex:1 1 0; min-height:0;
+    display:flex; flex-direction:column;
+    background:linear-gradient(180deg, var(--panel), rgba(23,26,36,.7));
+    border:1px solid var(--stroke);
+    border-radius:var(--radius-lg);
+    overflow:hidden;
+  }
+  .side-head{
+    flex:none;
+    display:flex; align-items:center; gap:10px;
+    padding:14px 16px;
+    border-bottom:1px solid var(--stroke);
+    font-family:'Rubik',sans-serif; font-weight:700; font-size:15px;
+  }
+  .side-head i{
+    width:10px; height:10px; border-radius:50%;
+    background:var(--ring-gradient);
+  }
+  .side-head small{ font-family:'Assistant',sans-serif; font-weight:500; color:var(--text-muted); font-size:12px; margin-inline-start:auto; }
+
+  #jobs{ display:none; } /* אזור ביניים בלבד – הכרטיסים מוצגים בחלונות הנפרדים */
+  #jobsPending, #jobsDone{
+    flex:1; min-height:0;
+    overflow-y:auto;
+    padding:12px;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  #jobsPending:empty, #jobsDone:empty{ padding:22px 16px; }
+  #jobsPending:empty::after, #jobsDone:empty::after{
+    color:var(--text-faint); font-size:13.5px; text-align:center;
+  }
+  #jobsPending:empty::after{ content:"אין מטלות חדשות או ממתינות"; }
+  #jobsDone:empty::after{ content:"אין מטלות שבוצעו עדיין"; }
+  .side-head small.count{ background:var(--panel-3); border-radius:999px; padding:1px 9px; color:var(--text); font-weight:700; }
+  #doneCard .side-head i{ background:var(--green); }
+  #pendingCard .side-head i{ background:var(--orange); }
+  .side-card.refreshing{ animation:renew .7s ease; }
+  .side-card.refreshing .side-head i{ animation:spin .7s linear; }
+  @keyframes renew{ 0%{ opacity:.2; transform:translateY(10px) scale(.98); } 100%{ opacity:1; transform:none; } }
+  #jobsPending::-webkit-scrollbar, #jobsDone::-webkit-scrollbar, #chatScroll::-webkit-scrollbar{ width:8px; }
+  #jobsPending::-webkit-scrollbar-thumb, #jobsDone::-webkit-scrollbar-thumb, #chatScroll::-webkit-scrollbar-thumb{ background:var(--panel-3); border-radius:8px; }
+
+  .job{
+    --accent:var(--text-faint);
+    background:var(--panel-2);
+    border:1px solid var(--stroke);
+    border-inline-start:3px solid var(--accent);
+    border-radius:var(--radius-md);
+    padding:11px 12px;
+    display:flex; flex-wrap:wrap; gap:9px; align-items:center;
+    font-size:13.5px; line-height:1.45;
+  }
+  .job > span{ flex:1 1 100%; min-width:0; overflow-wrap:anywhere; color:var(--text); }
+  .job.queued, .job.running{ --accent:var(--blue); }
+  .job.succeeded{ --accent:var(--green); }
+  .job.failed{ --accent:var(--pink); background:rgba(232,93,117,.07); }
+  .job.awaiting_confirmation{ --accent:var(--orange); background:rgba(245,158,11,.08); }
+  .job.running > span::before{
+    content:""; display:inline-block; width:11px; height:11px; margin-inline-end:8px; vertical-align:-1px;
+    border-radius:50%; background:var(--ring-gradient);
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 0);
+            mask:radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 0);
+    animation:spin 1s linear infinite;
+  }
+  .job button{
+    font:inherit; font-size:12.5px; font-weight:600;
+    padding:6px 12px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--stroke); background:var(--panel-3); color:var(--text);
+    transition:filter .12s, border-color .12s;
+  }
+  .job button:first-of-type{ background:var(--ring-gradient); border:none; color:#0e1017; }
+  .job button:first-of-type:hover{ filter:brightness(1.1); }
+  .job button + button:hover{ border-color:var(--pink); color:#f5b3bf; }
+
+  /* ---------- Chat column ---------- */
+  .chat-col{
+    grid-column:2;
+    min-height:0;
+    display:flex; flex-direction:column;
+  }
+  #chatScroll{
+    flex:1; min-height:0;
+    overflow-y:auto;
+    padding:26px 6px 10px;
+    scroll-behavior:smooth;
+  }
+  #log{
+    min-height:100%;
+    display:flex; flex-direction:column; gap:14px;
+  }
+
+  /* welcome state (no JS needed) */
+  #log:empty{ align-items:center; justify-content:center; text-align:center; gap:16px; }
+  #log:empty::before{
+    content:""; width:56px; height:56px; border-radius:50%;
+    background:var(--ring-gradient);
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 5px), #000 0);
+            mask:radial-gradient(farthest-side, transparent calc(100% - 5px), #000 0);
+    animation:spin 7s linear infinite;
+  }
+  #log:empty::after{
+    content:"שלום! אני העוזר החכם שלך\A אפשר לשאול אותי על התוכן שהועלה למאגר הידע — אני כאן כדי לעזור.";
+    white-space:pre-line; max-width:420px;
+    color:var(--text-muted); font-size:14px; line-height:1.6;
+  }
+
+  .msg{
+    max-width:80%;
+    padding:12px 16px;
+    border-radius:var(--radius-md);
+    font-size:15px; line-height:1.65;
+    white-space:pre-wrap; overflow-wrap:anywhere;
+  }
+  .user{
+    align-self:flex-start;
+    background:linear-gradient(135deg,#24314a,#1c2436);
+    border:1px solid #33415c;
+    border-start-start-radius:4px;
+  }
+  .assistant{
+    align-self:flex-end;
+    border:1px solid transparent;
+    background:linear-gradient(var(--panel),var(--panel)) padding-box, var(--ring-gradient) border-box;
+    border-start-end-radius:4px;
+  }
+  /* typing indicator: assistant bubble that has no text yet */
+  .assistant:empty{
+    display:flex; align-items:center; gap:10px;
+    padding:12px 16px;
+  }
+  .assistant:empty::before{
+    content:""; width:16px; height:16px; border-radius:50%;
+    background:var(--ring-gradient);
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 0);
+            mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 0);
+    animation:spin 1.1s linear infinite;
+  }
+  .assistant:empty::after{ content:"כותב…"; font-size:13px; color:var(--text-muted); }
+
+  .sources{
+    align-self:flex-end;
+    max-width:80%;
+    background:var(--panel-2);
+    border:1px solid var(--stroke);
+    border-radius:var(--radius-sm);
+    padding:8px 12px;
+    font-size:13px; color:var(--text-muted);
+  }
+  .sources summary{ cursor:pointer; user-select:none; font-weight:600; color:var(--text); }
+  .sources div{ margin-top:7px; line-height:1.5; padding-top:7px; border-top:1px dashed var(--stroke); }
+
+  /* ---------- Composer ---------- */
+  form{
+    flex:none;
+    margin:6px 0 0;
+    padding:0 0 18px;
+  }
+  .composer{
+    display:flex; align-items:flex-end; gap:8px;
+    background:var(--panel);
+    border:1px solid var(--stroke);
+    border-radius:var(--radius-lg);
+    padding:8px 8px 8px 8px;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .composer:focus-within{ border-color:var(--blue); box-shadow:0 0 0 3px rgba(79,173,224,.15); }
+  textarea{
+    flex:1; resize:none; border:none; outline:none; background:transparent;
+    color:var(--text);
+    font-family:'Assistant',sans-serif; font-size:15px; line-height:1.5;
+    max-height:120px; padding:9px 10px;
+  }
+  textarea::placeholder{ color:var(--text-faint); }
+  .icon-btn{
+    flex:none; width:42px; height:42px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; padding:0;
+    border:1px solid var(--stroke); background:var(--panel-2); color:var(--text-muted);
+    transition:color .15s, border-color .15s, transform .12s, filter .12s;
+  }
+  .icon-btn:hover{ color:var(--text); border-color:var(--blue); }
+  .icon-btn svg{ width:18px; height:18px; }
+  .send-btn{ border:none; background:var(--ring-gradient); color:#0e1017; }
+  .send-btn:hover{ color:#0e1017; transform:scale(1.05); filter:brightness(1.08); }
+  .send-btn:active{ transform:scale(.96); }
+
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width:1100px){
+    .layout{ grid-template-columns:minmax(0,1fr); gap:0; padding:0 14px; }
+    .side{ grid-column:1; grid-row:1; max-width:none; justify-self:stretch; padding:12px 0 0; }
+    .side{ flex-direction:row; gap:10px; }
+    .side-card{ max-height:30vh; flex:1 1 0; min-width:0; }
+    .side:has(#jobsPending:empty):has(#jobsDone:empty){ display:none; }
+    .chat-col{ grid-column:1; grid-row:2; }
+    .msg, .sources{ max-width:88%; }
+  }
+  @media (max-width:520px){
+    .topbar{ padding:10px 14px; }
+    .brand-text .tag, .status{ display:none; }
+    .msg, .sources{ max-width:94%; }
+  }
+  @media (prefers-reduced-motion:reduce){
+    #log:empty::before, .assistant:empty::before, .job.running > span::before{ animation:none; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark"><i></i></div>
+    <div class="brand-text">
+      <div class="name">עוזר AI</div>
+      <div class="tag">מבוסס על מאגר הידע</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <div class="status"><span class="dot"></span> העוזר מחובר</div>
+    <button id="new" type="button">New chat</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <div class="side-card" id="pendingCard">
+      <div class="side-head"><i></i> חדשות ומחכות <small class="count" id="cntPending">0</small></div>
+      <div id="jobsPending"></div>
+    </div>
+    <div class="side-card" id="doneCard">
+      <div class="side-head"><i></i> בוצעו <small class="count" id="cntDone">0</small></div>
+      <div id="jobsDone"></div>
+    </div>
+    <div id="jobs"></div>
+  </aside>
+
+  <main class="chat-col">
+    <div id="chatScroll">
+      <div id="log"></div>
+    </div>
+    <form id="form">
+      <div class="composer">
+        <input id="file" type="file" accept="application/pdf" hidden>
+        <button id="attach" class="icon-btn" type="button" title="Attach PDF" aria-label="Attach PDF">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-8.5 8.5a5.5 5.5 0 01-7.8-7.8l8.5-8.5a3.7 3.7 0 015.2 5.2l-8.5 8.5a1.8 1.8 0 01-2.6-2.6l7.8-7.8"/></svg>
+        </button>
+        <textarea id="input" rows="1" dir="auto" placeholder="כתבו הודעה…"></textarea>
+        <button type="submit" class="icon-btn send-btn" title="Send" aria-label="Send">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 12L20 4L13 20L11 13L4 12Z" fill="#0e1017"/></svg>
+        </button>
+      </div>
+    </form>
+  </main>
+</div>
+
+<script>
+const log = document.getElementById("log");
+const form = document.getElementById("form");
+const input = document.getElementById("input");
+const jobsEl = document.getElementById("jobs");
+const fileInput = document.getElementById("file");
+let sid = localStorage.getItem("sid");
+let pollTimer = null;
+
+function clean(t) { return t.replaceAll("**", ""); }
+
+function sourcesEl(sources) {
+  const box = document.createElement("details");
+  box.className = "sources";
+  const title = document.createElement("summary");
+  title.textContent = `Sources (${sources.length})`;
+  box.appendChild(title);
+  sources.forEach((s, i) => {
+    const row = document.createElement("div");
+    row.dir = "auto";
+    row.textContent = `[${i + 1}] ${s.source}, page ${s.page} \u2014 ${s.snippet}`;
+    box.appendChild(row);
+  });
+  return box;
+}
+
+function addMsg(role, text, sources) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.dir = "auto";
+  el.textContent = clean(text);
+  log.appendChild(el);
+  if (sources && sources.length) log.appendChild(sourcesEl(sources));
+  return el;
+}
+
+function button(label, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+async function act(id, action) {
+  const res = await fetch(`/api/jobs/${id}/${action}`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.detail || "Error " + res.status);
+  }
+  refreshJobs();
+}
+
+async function refreshJobs() {
+  const res = await fetch("/api/jobs");
+  if (!res.ok) return;
+  const jobs = await res.json();
+  jobsEl.replaceChildren();
+  for (const j of jobs) {
+    const card = document.createElement("div");
+    card.className = "job " + j.status;
+    const label = document.createElement("span");
+    label.dir = "auto";
+    const what = j.type === "replace" && j.source ? `${j.file} \u2190 ${j.source}` : j.file;
+    label.textContent = `${j.type}: ${what} \u2014 ${j.status}` + (j.error ? ` (${j.error})` : "");
+    card.appendChild(label);
+    if (j.status === "awaiting_confirmation") {
+      card.appendChild(button(`Confirm ${j.type}: ${what}`, () => act(j.id, "confirm")));
+      card.appendChild(button("Cancel", () => act(j.id, "cancel")));
+    }
+    jobsEl.appendChild(card);
+  }
+  clearTimeout(pollTimer);
+  if (jobs.some((j) => j.status === "queued" || j.status === "running")) {
+    pollTimer = setTimeout(refreshJobs, 2000);
+  }
+}
+
+async function newSession() {
+  const res = await fetch("/api/sessions", { method: "POST" });
+  sid = (await res.json()).id;
+  localStorage.setItem("sid", sid);
+  log.replaceChildren();
+}
+
+async function loadHistory() {
+  if (sid) {
+    const res = await fetch(`/api/sessions/${sid}/messages`);
+    if (res.ok) {
+      for (const m of await res.json()) addMsg(m.role, m.content, m.sources);
+      return;
+    }
+  }
+  await newSession();
+}
+
+document.getElementById("new").addEventListener("click", newSession);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+});
+
+document.getElementById("attach").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", async () => {
+  const f = fileInput.files[0];
+  fileInput.value = "";
+  if (!f) return;
+  const status = addMsg("assistant", `Uploading ${f.name}...`);
+  try {
+    const start = await fetch("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file_name: f.name, size: f.size }),
+    });
+    if (!start.ok) throw new Error((await start.json().catch(() => ({}))).detail || start.status);
+    const { upload_id, url } = await start.json();
+    const put = await fetch(url, {
+      method: "PUT",
+      headers: { "x-ms-blob-type": "BlockBlob", "Content-Type": "application/pdf" },
+      body: f,
+    });
+    if (!put.ok) throw new Error("storage " + put.status);
+    const done = await fetch(`/api/uploads/${upload_id}/complete`, { method: "POST" });
+    if (!done.ok) throw new Error((await done.json().catch(() => ({}))).detail || done.status);
+    status.textContent = `Uploaded ${f.name}.`;
+  } catch (e) {
+    status.textContent = `Upload failed: ${e.message}`;
+  }
+});
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || !sid) return;
+  input.value = "";
+  addMsg("user", text);
+  const bubble = addMsg("assistant", "");
+  const res = await fetch(`/api/sessions/${sid}/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: text }),
+  });
+  if (!res.ok) { bubble.textContent = "Error " + res.status; return; }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", answer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop();
+    for (const ev of events) {
+      if (!ev.startsWith("data: ")) continue;
+      const data = JSON.parse(ev.slice(6));
+      if (data.delta) { answer += data.delta; bubble.textContent = clean(answer); }
+      if (data.error) bubble.textContent = data.error;
+      if (data.sources) bubble.after(sourcesEl(data.sources));
+    }
+  }
+  refreshJobs();
+});
+
+loadHistory();
+refreshJobs();
+</script>
+<script>
+// נוחות בלבד (לא נוגע בלוגיקה): גלילה אוטומטית לסוף השיחה + הגדלת תיבת הקלט לפי התוכן
+(() => {
+  const scroller = document.getElementById("chatScroll");
+  new MutationObserver(() => { scroller.scrollTop = scroller.scrollHeight; })
+    .observe(document.getElementById("log"), { childList: true, subtree: true, characterData: true });
+
+  const ta = document.getElementById("input");
+  const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; };
+  ta.addEventListener("input", fit);
+  document.getElementById("form").addEventListener("submit", () => setTimeout(fit, 0));
+})();
+</script>
+<script>
+// תצוגה בלבד: מחלק את כרטיסי המטלות (שנוצרים ע"י הסקריפט הקיים לתוך #jobs) לשני חלונות נפרדים.
+// הכרטיסים עצמם (כולל כפתורי האישור/ביטול והמאזינים שלהם) מועברים כמו שהם, ללא שינוי.
+(() => {
+  const stage = document.getElementById("jobs");
+  const pend = document.getElementById("jobsPending");
+  const done = document.getElementById("jobsDone");
+  const cntP = document.getElementById("cntPending");
+  const cntD = document.getElementById("cntDone");
+  const PENDING = ["queued", "running", "awaiting_confirmation"];
+  const isPending = (el) => PENDING.some((s) => el.classList.contains(s));
+
+  function distribute() {
+    obs.disconnect();
+    const sp = pend.scrollTop, sd = done.scrollTop;
+    const nodes = Array.from(stage.children);
+    pend.replaceChildren();
+    done.replaceChildren();
+    for (const n of nodes) (isPending(n) ? pend : done).appendChild(n);
+    pend.scrollTop = sp; done.scrollTop = sd;
+    cntP.textContent = pend.children.length;
+    cntD.textContent = done.children.length;
+    obs.observe(stage, { childList: true });
+  }
+  const obs = new MutationObserver(distribute);
+  obs.observe(stage, { childList: true });
+
+  // צ'אט חדש: החלונות מתרעננים ויזואלית
+  const cards = document.querySelectorAll(".side-card");
+  document.getElementById("new").addEventListener("click", () => {
+    cards.forEach((c) => { c.classList.remove("refreshing"); void c.offsetWidth; c.classList.add("refreshing"); });
+  });
+  cards.forEach((c) => c.addEventListener("animationend", (e) => {
+    if (e.target === c) c.classList.remove("refreshing");
+  }));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+azure-data-tables==12.7.0
+azure-identity==1.26.0
+azure-search-documents==12.0.0
+azure-storage-blob==12.31.0
+azure-storage-queue==12.18.1
+fastapi==0.162.2
+openai==3.37.0
+pydantic==2.14.1
+python-dotenv==1.2.4
+uvicorn==0.54.0
